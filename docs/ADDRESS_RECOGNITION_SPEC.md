@@ -103,3 +103,74 @@ All administrative-name matching, postal-code lookup and hierarchy validation mu
 ## Design principle
 
 **Make Kecamatan identification the central feature of AlamatScan's address intelligence.** Use Province and Kabupaten/Kota as hierarchical context, Kelurahan/Desa and postal codes as additional evidence, and retain street/house-number/RT/RW details as secondary extracted fields.
+
+
+## OCR text normalization and variant matching
+
+OCR output may contain harmless formatting differences or character-recognition errors. The matching engine must account for these differences without changing or discarding the original OCR result.
+
+### Preserve separate representations
+
+For every recognized value, retain:
+
+- **Raw OCR text:** exactly what the OCR engine returned.
+- **Normalized matching key:** a derived representation used only for searching and comparison.
+- **Matched database value:** the canonical administrative name from the offline database.
+- **Correction details:** the transformations and evidence that produced the match, including confidence/ambiguity information.
+
+Never overwrite raw OCR text. A canonical database value may be shown as the suggested structured result, but uncertain corrections must be reviewable by the user.
+
+### Spacing and capitalization variants
+
+Administrative names must match regardless of capitalization and optional spaces between words. For matching purposes, standardize case and create a comparison key that ignores whitespace.
+
+Examples:
+
+| OCR text | Canonical database name | Matching result |
+|---|---|---|
+| `TANJUNG KARANG` | `Tanjungkarang` | Equivalent after spacing normalization |
+| `tanjungkarang` | `Tanjungkarang` | Equivalent after case normalization |
+| `TANJUNG KARANG TIMUR` | `Tanjungkarang Timur` | Equivalent after spacing normalization |
+| `BANDARLAMPUNG` | `Bandar Lampung` | Equivalent after spacing normalization |
+
+Whitespace-only differences should carry zero or negligible matching penalty. The app should display the canonical database spelling in the structured result while retaining the exact OCR spelling in the raw text.
+
+Apply this matching behavior to Province, Kabupaten/Kota, Kecamatan and Desa/Kelurahan names.
+
+### Character-confusion correction
+
+OCR may confuse visually similar characters, for example:
+
+- `9` read instead of `g`
+- `0` instead of `O`
+- `1` instead of `I` or `l`
+- `5` instead of `S`
+- `8` instead of `B`
+- `rn` instead of `m`
+- `vv` instead of `w`
+
+These are candidate-generation rules, not unconditional global replacements. For example, `BAN9UN` may be considered as a candidate for `BANGUN` when matching an alphabetic name. However, a badly recognized form such as `Tan9karang` may involve omitted or merged characters, not merely a one-character `9` → `g` substitution. Use fuzzy matching against known names rather than assuming every error is a simple substitution.
+
+### Context-sensitive safeguards
+
+- Consider character-confusion alternatives primarily inside alphabetic tokens and administrative-name candidates.
+- Preserve digits in postal codes, house numbers, RT/RW numbers and other numeric fields.
+- Treat mixed alphanumeric tokens according to their field context; do not blindly convert their digits to letters.
+- Keep token boundaries and OCR bounding-box information where available. Do not merge separate address fields merely to obtain a dictionary match.
+- Do not apply a correction just because it produces a word; require supporting dictionary and/or address-hierarchy evidence.
+
+### Matching and evidence rules
+
+1. Normalize case and whitespace for administrative-name comparison.
+2. Generate a bounded set of plausible character-confusion and OCR-error alternatives where appropriate.
+3. Match candidates against the offline administrative database, using exact normalized matches before fuzzy matches.
+4. Use a weighted edit-distance or equivalent scoring method: whitespace and capitalization differences should have no meaningful penalty; plausible OCR confusions should have a lower penalty than unrelated edits.
+5. Use the administrative hierarchy (Province → Kabupaten/Kota → Kecamatan → Desa/Kelurahan) and postal-code candidates to rank and validate matches.
+6. Prefer candidates supported by multiple independent clues. If evidence conflicts or multiple candidates remain plausible, show the alternatives and request user review rather than silently selecting one.
+7. Record why a candidate was suggested, such as spacing normalization, a character-confusion alternative, fuzzy similarity, parent-region agreement or postal-code evidence.
+
+The same rules apply when matching Kecamatan names, which remain the highest-priority field.
+
+### Offline operation
+
+Normalization, candidate generation, fuzzy matching and administrative-name lookup must work fully offline. Use the bundled SQLite region database as the source of canonical administrative names; do not require network access.
