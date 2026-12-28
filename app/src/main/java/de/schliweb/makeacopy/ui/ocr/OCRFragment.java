@@ -501,12 +501,15 @@ public class OCRFragment extends Fragment {
   private void navigateToExport() {
     OCRViewModel.OcrUiState state = ocrViewModel.getState().getValue();
     String raw = state == null ? "" : state.ocrText();
+    String source = state == null ? "" : state.getEffectiveText();
     if (raw == null || raw.trim().isEmpty()) {
       UIUtils.showToast(requireContext(), "No OCR text to process", Toast.LENGTH_SHORT);
       return;
     }
+    // Use reviewed OCR text for extraction, but always display the untouched original OCR above.
     de.schliweb.makeacopy.address.AlamatScanProcessor.Result result =
-        de.schliweb.makeacopy.address.AlamatScanProcessor.process(requireContext(), raw);
+        de.schliweb.makeacopy.address.AlamatScanProcessor.process(requireContext(),
+            source == null ? raw : source);
     Intent intent = new Intent(requireContext(),
         de.schliweb.makeacopy.address.AlamatScanResultActivity.class);
     intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_RAW_OCR, raw);
