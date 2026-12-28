@@ -281,8 +281,8 @@ public final class AlamatScanProcessor {
           String p=c.getString(0), r=c.getString(1), d=c.getString(2);
           int score=0;
           if (regionMatches(text, d, haystack)) score += 6;
-          if (regionMatches(text, r, haystack)) score += 3;
-          if (regionMatches(text, p, haystack)) score += 2;
+          if (!normalize(r).isEmpty() && haystack.contains(normalize(r))) score += 3;
+          if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
           if (score > bestScore) {
             bestScore=score; best.province=p; best.regency=r; best.district=d;
             ambiguousDistrict = false;
