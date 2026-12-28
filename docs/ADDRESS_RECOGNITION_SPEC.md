@@ -174,3 +174,42 @@ The same rules apply when matching Kecamatan names, which remain the highest-pri
 ### Offline operation
 
 Normalization, candidate generation, fuzzy matching and administrative-name lookup must work fully offline. Use the bundled SQLite region database as the source of canonical administrative names; do not require network access.
+
+## Normalized output format
+
+The final normalized address must use a consistent two-line format. When Kecamatan has been identified with sufficient evidence, the first line contains the canonical administrative hierarchy, and the second line contains the remaining address details.
+
+### Required format
+
+```text
+Province/City-or-Regency/Kecamatan
+Secondary address details
+```
+
+Example:
+
+```text
+Lampung/Bandar Lampung/Tanjungkarang Timur
+JL SADEWO BAWAH NO. 42 LK II RT/RW 008 KEL. SAWAH LAMA
+```
+
+For this example, the first line represents:
+
+- Province: Lampung
+- City/Regency: Bandar Lampung (canonical administrative identity: Kota Bandar Lampung)
+- Kecamatan: Tanjungkarang Timur
+
+The second line preserves the other address details, including the street name, house number, LK/lingkungan, RT/RW and Kelurahan/Desa.
+
+### Formatting rules
+
+1. **First line — administrative hierarchy:** Use the canonical Province, City/Regency and Kecamatan names from the offline database, in that order, separated by forward slashes: `Province/City-or-Regency/Kecamatan`.
+2. **Second line — secondary address:** Preserve the remaining recognized address details, such as street name, house number, LK/lingkungan, RT/RW and Kelurahan/Desa. Preserve the source wording and details as faithfully as possible; apply only supported normalization.
+3. **Do not duplicate the hierarchy:** When Province, City/Regency or Kecamatan is represented on the first line, do not repeat those components on the second line. Kelurahan/Desa remains a secondary detail and should stay on the second line when present.
+4. **Use canonical administrative names:** Resolve the first-line values through the offline database and validated parent-child relationships. The display form may omit administrative type prefixes such as `Kota` or `Kabupaten` when following the example format, but the underlying structured field must retain the correct administrative identity and type.
+5. **Do not fabricate missing hierarchy:** If Kecamatan cannot be identified reliably, do not output a guessed Kecamatan or imply that the full hierarchy is confirmed. Include only the administrative components supported by the evidence and make the uncertainty clear to the user.
+6. **Preserve secondary details:** Do not discard street names, house numbers, LK, RT/RW or Kelurahan/Desa merely because they are not part of the first-line hierarchy. Do not invent details that are absent from the OCR.
+7. **Keep raw OCR separately:** This two-line result is the normalized display output. The original OCR text must remain available unchanged, and suggested corrections must remain traceable and reviewable.
+
+The primary output objective is to identify Kecamatan and express its confirmed Province and City/Regency context on the first line, while keeping the rest of the address intact on the second line.
+
