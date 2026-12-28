@@ -296,8 +296,16 @@ tasks.register("copyDocs", Sync) {
     }
 }
 
+tasks.register("copyWilayahDatabase", Copy) {
+    from(rootProject.file("assets/database/wilayah")) {
+        rename { "wilayah.db" }
+    }
+    into(layout.buildDirectory.dir("generated/assets/alamat_database/database"))
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/assets/alamat_database"))
 tasks.named("preBuild").configure {
     dependsOn("copyDocs")
+    dependsOn("copyWilayahDatabase")
 }
 
 // MarkdownDocumentTest checks these files in place; without them as inputs Gradle would skip the
