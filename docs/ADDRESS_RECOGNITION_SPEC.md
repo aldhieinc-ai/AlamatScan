@@ -213,3 +213,89 @@ The second line preserves the other address details, including the street name, 
 
 The primary output objective is to identify Kecamatan and express its confirmed Province and City/Regency context on the first line, while keeping the rest of the address intact on the second line.
 
+## Phone-number detection and normalization
+
+AlamatScan must detect and normalize phone numbers separately from address components. Indonesian phone numbers may be written with a domestic leading zero, an international country code with or without a plus sign, or visual separators. Phone-number processing must be context-aware so that house numbers, postal codes, RT/RW values and other numeric address fields are not misclassified or modified.
+
+### Detect phone-number candidates before correcting OCR
+
+The app must identify a likely phone-number candidate before applying phone-specific OCR character corrections. Use multiple signals together:
+
+- **Explicit labels:** `HP`, `No. HP`, `Handphone`, `WA`, `WhatsApp`, `Telp`, `Telepon` or equivalent contact labels. A nearby explicit label is a very strong signal.
+- **Indonesian dialing prefixes:** candidates beginning with `08`, `62` or `+62` are strong signals, but are not proof by themselves.
+- **Number-like structure:** a sufficiently long sequence of digits, possibly separated by spaces, hyphens or parentheses.
+- **Contact context:** nearby words such as `Contact`, `WhatsApp` or `Telepon`.
+- **OCR evidence and layout:** token confidence, bounding boxes, line grouping and visual continuity may help identify a number split across OCR tokens or lines.
+
+Do not classify a token as a phone number based on digit count alone. A number that lacks a recognizable phone prefix or contact context must remain an uncertain numeric candidate rather than being automatically treated as a phone number. Support Indonesian mobile numbers and landlines; do not assume all Indonesian phone numbers begin with `08`.
+
+### Preserve raw and candidate representations
+
+For each candidate, retain:
+
+- **Raw OCR text:** exactly as recognized, including separators and any confused characters.
+- **Candidate digits:** a derived sequence after removing permitted visual separators and, where justified, resolving OCR ambiguities.
+- **Normalized number:** the canonical international representation when it can be validated.
+- **Correction provenance:** each character substitution, prefix transformation and validation result.
+- **Confidence and alternatives:** the evidence supporting the candidate and any competing interpretations.
+
+Never overwrite the raw OCR text or silently claim that an inferred correction is the actual subscriber's number.
+
+### Context-specific OCR character alternatives
+
+Only after a token has been identified as a likely phone-number candidate, generate bounded alternatives for common OCR confusions:
+
+| OCR character | Possible digit |
+|---|---|
+| `O`, `o` | `0` |
+| `I`, `l`, `|` | `1` |
+| `g`, `q` | `9` |
+| `S`, `s` | `5` |
+| `B` | `8` |
+| `Z` | `2` |
+
+These are candidate substitutions, not unconditional replacements. In particular, consider `g` → `9` in a phone-number candidate, while address-name matching may consider the opposite confusion, `9` → `g`. Never apply either direction globally. Do not choose among multiple plausible corrected numbers without sufficient evidence; retain alternatives and request user verification.
+
+### Formatting cleanup and Indonesian country-code normalization
+
+For comparison, remove only recognized presentation separators such as spaces, hyphens and parentheses. Do not discard or invent digits.
+
+When the number is established as an Indonesian number and its structure is valid:
+
+- Domestic form beginning with `0`: replace only the initial `0` with `+62`. For example, `081234567890` becomes `+6281234567890`.
+- International form beginning with `62` and no plus sign: add the leading plus. For example, `6281234567890` becomes `+6281234567890`.
+- International form beginning with `+62`: retain the country code and normalize presentation separators.
+- A number beginning with `8` alone must not automatically be assumed to be Indonesian; require supporting context and validation.
+- Do not prepend `+62` to a number that already contains the country code.
+- Keep extensions or separately recognized extension details separate from the main telephone number.
+
+Use `+62` followed by the national significant number as the canonical display/storage form for validated Indonesian numbers. Preserve the original domestic or international presentation in the raw OCR field.
+
+### Validation and safeguards
+
+- Validate the resulting number against the applicable Indonesian numbering-plan rules, including plausible length and prefix/range structure. Use an authoritative numbering-plan reference when implementing detailed prefix validation; do not invent a complete prefix allowlist.
+- A recognized prefix or plausible length alone does not prove that a number is assigned, active or reachable. The app must not claim subscriber validity.
+- Do not transform numeric address fields such as postal codes, house numbers, RT/RW, building numbers or administrative codes.
+- Use labels, nearby text, layout and token boundaries to distinguish phone numbers from other numeric fields.
+- If a candidate is incomplete, has unresolved letters, fails structural validation or has multiple plausible OCR interpretations, preserve it as recognized and mark it for review rather than forcing normalization.
+- Do not merge unrelated numeric tokens simply to create a phone-number match. Joining OCR fragments is allowed only when text order, spacing, line layout and other evidence support continuity.
+
+### Candidate confidence and user review
+
+Assign qualitative confidence based on combined evidence:
+
+- **High:** an explicit phone/contact label is nearby and the candidate has a valid Indonesian number structure with no unresolved ambiguity.
+- **Medium:** a recognizable Indonesian dialing prefix and plausible number structure are present, but there is no explicit phone label or some evidence is incomplete.
+- **Low / needs review:** the candidate is based mainly on digit count, has OCR ambiguity, lacks reliable context or fails validation.
+
+These confidence levels describe detection and formatting evidence only; they do not establish that the phone number belongs to a particular person or is active. Show alternatives for ambiguous corrections and let the user confirm the final number.
+
+### Component separation and offline operation
+
+Implement phone processing as separate responsibilities:
+
+- `PhoneNumberDetector`: identifies likely phone-number candidates using labels, prefixes, token structure, OCR confidence and layout/context.
+- `PhoneNumberNormalizer`: generates context-appropriate OCR alternatives, removes presentation separators, normalizes Indonesian country-code prefixes, validates structure and records correction provenance.
+
+Phone detection, OCR candidate correction and normalization must work offline. Do not require a network lookup to normalize a number. Keep phone-number rules separate from administrative address matching and from general OCR text normalization.
+
