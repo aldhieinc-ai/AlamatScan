@@ -8,8 +8,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -121,9 +119,6 @@ public final class AlamatScanProcessor {
       // Keep all remaining address details; do not discard a line merely because it is uncertain.
       if (!line.equalsIgnoreCase(name)) secondary.add(line);
     }
-    if (!village.isEmpty() && !containsIgnoreCase(String.join(" ", secondary), village)) {
-      // Village is not invented: it is added only when the database match is supported by OCR.
-    }
     String secondAddress = String.join(" ", secondary).replaceAll("\\s+", " ").trim();
     String mainAddress = joinNonEmpty(province, regency, district);
     String normalized = String.join("\n", name, contact, mainAddress, secondAddress);
@@ -141,6 +136,10 @@ public final class AlamatScanProcessor {
             .replace('|','1').replace('g','9').replace('q','9').replace('S','5')
             .replace('s','5').replace('B','8').replace('Z','2')
             .replaceAll("[^0-9]", "");
+        boolean explicitContactLabel =
+            lines[i].matches("(?is).*\\\\b(?:no\\\\.?\\\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\\\b.*");
+        // Mobile prefixes are strong evidence. Landline-like 02x/03x numbers require a label.
+        if (!digits.startsWith("08") && !digits.startsWith("62") && !explicitContactLabel) continue;
         String normalized = normalizeIndonesianPhone(digits);
         if (!normalized.isEmpty()) return new PhoneMatch(i, raw, normalized);
       }
