@@ -142,7 +142,7 @@ public final class AlamatScanProcessor {
             .replace('s','5').replace('B','8').replace('Z','2')
             .replaceAll("[^0-9]", "");
         boolean explicitContactLabel =
-            lines[i].matches("(?is).*\\\\b(?:no\\\\.?\\\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\\\b.*");
+            lines[i].matches("(?is).*\\b(?:no\\.?\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\b.*");
         // Mobile prefixes are strong evidence. Landline-like 02x/03x numbers require a label.
         if (!digits.startsWith("08") && !digits.startsWith("62") && !explicitContactLabel) continue;
         String normalized = normalizeIndonesianPhone(digits);
@@ -166,9 +166,9 @@ public final class AlamatScanProcessor {
   }
 
   private static String stripContactLabels(String value) {
-    return value.replaceAll("(?i)\\\\b(?:no\\\\.?\\\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\\\b", " ")
-        .replaceAll("^[\\\\s:;,.-]+|[\\\\s:;,.-]+$", "")
-        .replaceAll("\\\\s+", " ").trim();
+    return value.replaceAll("(?i)\\b(?:no\\.?\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\b", " ")
+        .replaceAll("^[\\s:;,.-]+|[\\s:;,.-]+$", "")
+        .replaceAll("\\s+", " ").trim();
   }
 
   private static boolean containsPhoneLikeSequence(String s) {
