@@ -1,0 +1,260 @@
+package de.schliweb.makeacopy.address;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * First AlamatScan address-processing pipeline.
+ *
+ * Raw OCR is never changed. This class creates a separate, editable suggestion from OCR text.
+ * V1 deliberately prefers an unresolved value over an unsupported correction.
+ */
+public final class AlamatScanProcessor {
+  private static final String TAG = "AlamatScan";
+  private static final Pattern PHONE =
+      Pattern.compile("(?<![A-Za-z0-9])(?:\\+?62|0)?[\\s(.-]*[0-9OIl|gqSBZs]{7,}(?:[\\s)./-]*[0-9OIl|gqSBZs]{2,}(?![A-Za-z0-9])");
+  private static final Pattern POSTAL = Pattern.compile("(?<!\\d)\\d{5}(?!\\d)");
+  private static final Pattern ROLE = Pattern.compile("(?i)^\\s*(PENERIMA|PENGIRIM)\\s*[:\\-]?\\s*(.*)$");
+
+  private AlamatScanProcessor() {}
+
+  public static Result process(Context context, String rawText) {
+    String raw = rawText == null ? "" : rawText;
+    String[] lines = raw.split("\\R");
+    String[] clean = lines.clone();
+
+    PhoneMatch phone = findPhone(lines);
+    String name = "";
+    String role = "";
+    if (phone != null) {
+      int anchor = phone.lineIndex;
+      // Role prefix and name may share the phone line.
+      Matcher roleMatcher = ROLE.matcher(clean[anchor]);
+      if (roleMatcher.find()) {
+        role = roleMatcher.group(1).toUpperCase(Locale.ROOT);
+        String afterRole = roleMatcher.group(2).trim();
+        if (!afterRole.isEmpty() && !afterRole.matches(".*\\d{7,}.*")) name = afterRole;
+      }
+      if (name.isEmpty()) {
+        // The specification says a name is adjacent to its number with no intervening words.
+        // Without OCR boxes, V1 only examines the immediately neighboring text line.
+        for (int candidate : new int[] {anchor - 1, anchor + 1}) {
+          if (candidate < 0 || candidate >= clean.length) continue;
+          String value = clean[candidate].trim();
+          Matcher roleLine = ROLE.matcher(value);
+          if (roleLine.find()) {
+            role = roleLine.group(1).toUpperCase(Locale.ROOT);
+            value = roleLine.group(2).trim();
+          }
+          if (!value.isEmpty() && !containsPhoneLikeSequence(value) && value.split("\\s+").length <= 6) {
+            name = value;
+            break;
+          }
+        }
+      }
+    }
+
+    String contact = phone == null ? "" : phone.normalized;
+    String province = "";
+    String regency = "";
+    String district = "";
+    String village = "";
+    String postal = "";
+    List<String> secondary = new ArrayList<>();
+    try (WilayahDatabase db = new WilayahDatabase(context)) {
+      AddressMatch match = db.match(raw);
+      province = match.province;
+      regency = match.regency;
+      district = match.district;
+      village = match.village;
+      postal = match.postalCode;
+      // A postal-code-only candidate is accepted only when all rows point to one Kecamatan.
+      if (district.isEmpty()) {
+        String code = findPostalCode(raw);
+        if (!code.isEmpty()) {
+          AddressMatch byPostal = db.matchPostalCode(code);
+          if (byPostal != null && !byPostal.district.isEmpty()) {
+            province = firstNonEmpty(province, byPostal.province);
+            regency = firstNonEmpty(regency, byPostal.regency);
+            district = byPostal.district;
+            village = firstNonEmpty(village, byPostal.village);
+            postal = code;
+          }
+        }
+      }
+    } catch (Exception e) {
+      Log.w(TAG, "Offline wilayah database unavailable; keeping address unnormalized", e);
+    }
+
+    for (int i = 0; i < lines.length; i++) {
+      String line = lines[i].trim();
+      if (line.isEmpty()) continue;
+      if (phone != null && i == phone.lineIndex) line = removePhoneCandidate(line, phone.raw);
+      if (!name.isEmpty() && line.equalsIgnoreCase(name)) continue;
+      Matcher roleMatcher = ROLE.matcher(line);
+      if (roleMatcher.find()) line = roleMatcher.group(2).trim();
+      if (line.isEmpty()) continue;
+      // Keep all remaining address details; do not discard a line merely because it is uncertain.
+      if (looksLikeAdministrativeOnly(line, province, regency, district)) continue;
+      if (!line.equalsIgnoreCase(name) && !line.isEmpty()) secondary.add(line);
+    }
+    if (!village.isEmpty() && !containsIgnoreCase(String.join(" ", secondary), village)) {
+      // Village is not invented: it is added only when the database match is supported by OCR.
+    }
+    String secondAddress = String.join(" ", secondary).replaceAll("\\s+", " ").trim();
+    String mainAddress = joinNonEmpty(province, regency, district);
+    String normalized = String.join("\\n", name, contact, mainAddress, secondAddress);
+    return new Result(raw, name, contact, mainAddress, secondAddress, role, normalized,
+        district.isEmpty() ? "Needs review: Kecamatan not identified" : "Kecamatan candidate found");
+  }
+
+  private static PhoneMatch findPhone(String[] lines) {
+    for (int i = 0; i < lines.length; i++) {
+      Matcher m = PHONE.matcher(lines[i]);
+      while (m.find()) {
+        String raw = m.group().trim();
+        String digits = raw.replaceAll("[^0-9]", "")
+            .replace('O','0').replace('o','0').replace('I','1').replace('l','1')
+            .replace('|','1').replace('g','9').replace('q','9').replace('S','5')
+            .replace('s','5').replace('B','8').replace('Z','2');
+        String normalized = normalizeIndonesianPhone(digits);
+        if (!normalized.isEmpty()) return new PhoneMatch(i, raw, normalized);
+      }
+    }
+    return null;
+  }
+
+  private static String normalizeIndonesianPhone(String digits) {
+    if (digits == null || digits.isEmpty()) return "";
+    String national;
+    if (digits.startsWith("0")) national = digits.substring(1);
+    else if (digits.startsWith("62")) national = digits.substring(2);
+    else return ""; // Do not infer a country code for an unprefixed number.
+    if (national.length() < 8 || national.length() > 13) return "";
+    if (!national.startsWith("8") && !national.startsWith("2") && !national.startsWith("3")
+        && !national.startsWith("4") && !national.startsWith("5") && !national.startsWith("6")
+        && !national.startsWith("7") && !national.startsWith("9")) return "";
+    return "+62" + national;
+  }
+
+  private static boolean containsPhoneLikeSequence(String s) {
+    return s.matches(".*(?:\\+?62|0)[0-9OIl|gqSBZs .()/-]{7,}.*");
+  }
+
+  private static String removePhoneCandidate(String line, String raw) {
+    return line.replace(raw, "").replaceAll("\\s+", " ").trim();
+  }
+
+  private static String findPostalCode(String text) {
+    Matcher m = POSTAL.matcher(text);
+    return m.find() ? m.group() : "";
+  }
+
+  private static boolean looksLikeAdministrativeOnly(String line, String p, String r, String d) {
+    String n = normalize(line);
+    return (!p.isEmpty() && n.equals(normalize(p))) || (!r.isEmpty() && n.equals(normalize(r)))
+        || (!d.isEmpty() && n.equals(normalize(d)));
+  }
+
+  private static boolean containsIgnoreCase(String text, String part) {
+    return text.toLowerCase(Locale.ROOT).contains(part.toLowerCase(Locale.ROOT));
+  }
+
+  private static String normalize(String s) {
+    return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+  }
+
+  private static String firstNonEmpty(String a, String b) { return a == null || a.isEmpty() ? b : a; }
+  private static String joinNonEmpty(String... parts) {
+    List<String> out = new ArrayList<>();
+    for (String p : parts) if (p != null && !p.isEmpty()) out.add(p);
+    return String.join("/", out);
+  }
+
+  private record PhoneMatch(int lineIndex, String raw, String normalized) {}
+
+  public static final class Result {
+    public final String rawOcr, name, contact, mainAddress, secondAddress, role, normalizedOutput, reviewNote;
+    Result(String raw, String n, String c, String main, String second, String r, String output, String note) {
+      rawOcr=raw; name=n; contact=c; mainAddress=main; secondAddress=second; role=r;
+      normalizedOutput=output; reviewNote=note;
+    }
+  }
+
+  private static final class AddressMatch {
+    String province="", regency="", district="", village="", postalCode="";
+  }
+
+  /** Opens the bundled Emsifa SQLite dataset read-only. */
+  private static final class WilayahDatabase implements AutoCloseable {
+    private final SQLiteDatabase db;
+    WilayahDatabase(Context context) throws Exception {
+      File target = new File(context.getFilesDir(), "wilayah.db");
+      if (!target.exists() || target.length() == 0) {
+        try (InputStream in = context.getAssets().open("database/wilayah.db");
+             FileOutputStream out = new FileOutputStream(target)) {
+          byte[] buffer = new byte[8192]; int n;
+          while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+          out.getFD().sync();
+        }
+      }
+      db = SQLiteDatabase.openDatabase(target.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+    }
+
+    AddressMatch match(String text) {
+      AddressMatch best = new AddressMatch();
+      String haystack = normalize(text);
+      String sql = "SELECT p.name, r.name, d.name, v.name, v.postal_code " +
+          "FROM districts d JOIN regencies r ON r.id=d.regency_id " +
+          "JOIN provinces p ON p.id=r.province_id " +
+          "LEFT JOIN villages v ON v.district_id=d.id";
+      try (Cursor c = db.rawQuery(sql, null)) {
+        int bestScore = 0;
+        while (c.moveToNext()) {
+          String p=c.getString(0), r=c.getString(1), d=c.getString(2), v=c.getString(3);
+          int score=0;
+          if (!normalize(d).isEmpty() && haystack.contains(normalize(d))) score += 6;
+          if (!normalize(r).isEmpty() && haystack.contains(normalize(r))) score += 3;
+          if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
+          if (v != null && !normalize(v).isEmpty() && haystack.contains(normalize(v))) score += 2;
+          if (score > bestScore) {
+            bestScore=score; best.province=p; best.regency=r; best.district=d;
+            best.village=v == null ? "" : v; best.postalCode=c.isNull(4) ? "" : c.getString(4);
+          }
+        }
+      }
+      return best;
+    }
+
+    AddressMatch matchPostalCode(String code) {
+      AddressMatch found = null;
+      String sql = "SELECT p.name,r.name,d.name,v.name,v.postal_code " +
+          "FROM villages v JOIN districts d ON d.id=v.district_id " +
+          "JOIN regencies r ON r.id=d.regency_id JOIN provinces p ON p.id=r.province_id " +
+          "WHERE v.postal_code=?";
+      try (Cursor c=db.rawQuery(sql, new String[]{code})) {
+        while(c.moveToNext()) {
+          AddressMatch row=new AddressMatch();
+          row.province=c.getString(0); row.regency=c.getString(1); row.district=c.getString(2);
+          row.village=c.getString(3); row.postalCode=c.getString(4);
+          if(found==null) found=row;
+          else if(!found.district.equals(row.district)) return null; // ambiguous postal code
+        }
+      }
+      return found;
+    }
+    @Override public void close() { db.close(); }
+  }
+}
