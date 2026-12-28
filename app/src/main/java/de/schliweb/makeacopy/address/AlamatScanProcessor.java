@@ -178,7 +178,7 @@ public final class AlamatScanProcessor {
     String target = normalize(region);
     if (target.isEmpty()) return false;
     if (compactText.contains(target)) return true;
-    String[] sourceTokens = text.toLowerCase(Locale.ROOT).split("[^\\\\p{L}\\\\p{N}]+");
+    String[] sourceTokens = text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
     int targetWords = region.trim().split("\\s+").length;
     int maxDistance = target.length() >= 9 ? 2 : 1;
     for (int start = 0; start < sourceTokens.length; start++) {
