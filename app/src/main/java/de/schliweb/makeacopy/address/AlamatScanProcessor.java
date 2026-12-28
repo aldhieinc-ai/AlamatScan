@@ -38,12 +38,17 @@ public final class AlamatScanProcessor {
     String role = "";
     if (phone != null) {
       int anchor = phone.lineIndex;
-      // Role prefix and name may share the phone line.
-      Matcher roleMatcher = ROLE.matcher(clean[anchor]);
+      // The name may be on the same line as the phone, on either side of it.
+      String sameLine = clean[anchor];
+      Matcher roleMatcher = ROLE.matcher(sameLine);
       if (roleMatcher.find()) {
         role = roleMatcher.group(1).toUpperCase(Locale.ROOT);
-        String afterRole = roleMatcher.group(2).trim();
-        if (!afterRole.isEmpty() && !afterRole.matches(".*\\d{7,}.*")) name = afterRole;
+        sameLine = roleMatcher.group(2);
+      }
+      sameLine = stripContactLabels(removePhoneCandidate(sameLine, phone.raw));
+      if (!sameLine.isEmpty() && !containsPhoneLikeSequence(sameLine)
+          && sameLine.split("\\s+").length <= 6) {
+        name = sameLine;
       }
       if (name.isEmpty()) {
         // The specification says a name is adjacent to its number with no intervening words.
@@ -158,6 +163,12 @@ public final class AlamatScanProcessor {
         && !national.startsWith("4") && !national.startsWith("5") && !national.startsWith("6")
         && !national.startsWith("7") && !national.startsWith("9")) return "";
     return "+62" + national;
+  }
+
+  private static String stripContactLabels(String value) {
+    return value.replaceAll("(?i)\\\\b(?:no\\\\.?\\\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\\\b", " ")
+        .replaceAll("^[\\\\s:;,.-]+|[\\\\s:;,.-]+$", "")
+        .replaceAll("\\\\s+", " ").trim();
   }
 
   private static boolean containsPhoneLikeSequence(String s) {
