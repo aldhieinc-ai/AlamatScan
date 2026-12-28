@@ -115,7 +115,7 @@ public final class AlamatScanProcessor {
     }
     String secondAddress = String.join(" ", secondary).replaceAll("\\s+", " ").trim();
     String mainAddress = joinNonEmpty(province, regency, district);
-    String normalized = String.join("\\n", name, contact, mainAddress, secondAddress);
+    String normalized = String.join("\n", name, contact, mainAddress, secondAddress);
     return new Result(raw, name, contact, mainAddress, secondAddress, role, normalized,
         district.isEmpty() ? "Needs review: Kecamatan not identified" : "Kecamatan candidate found");
   }
@@ -125,7 +125,7 @@ public final class AlamatScanProcessor {
       Matcher m = PHONE.matcher(lines[i]);
       while (m.find()) {
         String raw = m.group().trim();
-        String digits = raw.replaceAll("[\\\\s()./-]", "")
+        String digits = raw.replaceAll("[\\s()./-]", "")
             .replace('O','0').replace('o','0').replace('I','1').replace('l','1')
             .replace('|','1').replace('g','9').replace('q','9').replace('S','5')
             .replace('s','5').replace('B','8').replace('Z','2')
@@ -167,11 +167,11 @@ public final class AlamatScanProcessor {
     String result = line;
     for (String region : new String[] {province, regency, district}) {
       if (region == null || region.isEmpty()) continue;
-      result = result.replaceAll("(?i)(?<![\\\\p{L}\\\\p{N}])" + Pattern.quote(region)
-          + "(?![\\\\p{L}\\\\p{N}])", " ");
+      result = result.replaceAll("(?i)(?<![\\p{L}\\p{N}])" + Pattern.quote(region)
+          + "(?![\\p{L}\\p{N}])", " ");
     }
-    result = result.replaceAll("(?i)\\\\b(?:kabupaten|kab\\\\.|kota|provinsi|prov\\\\.)\\\\b", " ");
-    return result.replaceAll("[\\\\s,/:;|\\\\-]+", " ").trim();
+    result = result.replaceAll("(?i)\\b(?:kabupaten|kab\\.|kota|provinsi|prov\\.)\\b", " ");
+    return result.replaceAll("[\\s,/:;|\\-]+", " ").trim();
   }
 
   private static boolean containsIgnoreCase(String text, String part) {
