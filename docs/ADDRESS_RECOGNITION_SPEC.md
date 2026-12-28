@@ -299,3 +299,82 @@ Implement phone processing as separate responsibilities:
 
 Phone detection, OCR candidate correction and normalization must work offline. Do not require a network lookup to normalize a number. Keep phone-number rules separate from administrative address matching and from general OCR text normalization.
 
+## Shipping-label field extraction and contact-block association
+
+AlamatScan's primary extraction result for a shipping label must contain four top-level information groups:
+
+1. **Name**
+2. **Contact**
+3. **Main address**
+4. **Second address**
+
+The source label may place these groups in different orders and may use inconsistent wording or layout. Do not require a fixed document template.
+
+### Main and second address
+
+- **Main address:** the administrative hierarchy in the established normalized format: `Province/City-or-Regency/Kecamatan`.
+- **Second address:** the remaining street-level and locality details, such as street, house/building number, village/kelurahan, RT/RW, postal code, LK/lingkungan, dusun, block, housing complex, landmark and other useful details.
+- Do not duplicate Province, City/Regency or Kecamatan in the second address when they are already represented in the main address.
+- Keep the existing two-line normalized address rules. Name and contact are separate top-level fields and must not be appended to either address line.
+- Preserve useful unclassified address details instead of discarding them merely because they do not fit a predefined field.
+
+Example source:
+
+```text
+Djintoel
+6282298052193
+Jawa Tengah/Kab. Tegal/Balapulang
+Alamat Jl. Pisang, Desa Balapulang Wetan RT 06 RW 01 52464
+```
+
+Expected logical extraction (subject to database validation):
+
+- Name: Djintoel
+- Contact: raw `6282298052193`, normalized `+6282298052193` if structurally validated
+- Main address: `Jawa Tengah/Kab. Tegal/Balapulang`
+- Second address: `Jl. Pisang, Desa Balapulang Wetan RT 06 RW 01 52464`
+
+### Name detection: use the phone number as an anchor
+
+Personal names are unpredictable and must not be identified primarily through a personal-name dictionary or assumptions about name shape. The reliable layout constraint for the initial implementation is that a person's name is very near its associated phone number and is not separated from it by intervening words.
+
+Use the following evidence, in descending priority:
+
+1. **Explicit role prefix:** labels such as `PENERIMA` and `PENGIRIM` identify the recipient or sender role. Support common punctuation and spacing variants, for example `PENERIMA: Nama` and `PENGIRIM - Nama`.
+2. **Phone-number anchor:** detect phone-number candidates first, then search for adjacent text in the same local contact block.
+3. **Spatial proximity:** a name candidate may be immediately above, below, left or right of its associated phone number, or on the same OCR line. Use OCR bounding boxes and line grouping, not a fixed pixel distance, because image size and resolution vary.
+4. **Text continuity:** the candidate must be directly adjacent or part of the same compact contact block. Do not cross intervening words or unrelated text blocks to find a name.
+5. **Supporting evidence:** OCR confidence, alignment, font/line grouping and contact labels may help rank candidates. Do not require the text to match a known personal-name dictionary.
+
+### Contact-block association rules
+
+- Detect phone-number candidates before associating names.
+- For each phone candidate, inspect text immediately above, below, left and right, plus text on the same line.
+- Allow a name to occupy more than one adjacent line only when the lines form one visually continuous text block and no unrelated words intervene.
+- Associate a nearby explicit `PENERIMA` or `PENGIRIM` label with the corresponding name/contact block and record the role as recipient or sender.
+- If no role label is present, extract the name and contact but set the role to `unknown`; do not infer sender versus recipient from position alone.
+- If multiple phone numbers and names occur, associate them using the closest supported spatial/contact-block relationship. Do not assume that all names belong to all phone numbers.
+- If two or more name candidates are similarly close, the layout is unclear, or a candidate could instead be an address/detail line, retain the alternatives and request user review.
+- Do not cross an intervening word or unrelated text block to associate a name with a phone number. If the name is not sufficiently near the phone number, leave the name unresolved rather than guessing.
+- A phone number is an anchor for finding a nearby name; it is not proof that the nearby text is a person's name. Use the contact-block layout and explicit role labels as evidence.
+- Preserve raw OCR text and bounding boxes for the name, role label and phone number. Store the selected association, confidence and reasons separately from the raw OCR.
+
+### Suggested component responsibility
+
+Implement a `ContactBlockDetector` that:
+
+- consumes OCR text tokens/lines, bounding boxes and confidence values;
+- uses detected phone-number candidates as spatial anchors;
+- locates nearby name candidates without requiring a name dictionary;
+- detects `PENERIMA` and `PENGIRIM` role prefixes;
+- associates names, roles and phone numbers within compact contact blocks;
+- records association evidence and ambiguity; and
+- returns unresolved candidates for user review rather than forcing a match.
+
+Keep `PhoneNumberDetector` and `PhoneNumberNormalizer` responsible for phone recognition and number normalization. `ContactBlockDetector` should consume their phone candidates and handle name/role association; these responsibilities must remain separate.
+
+### Initial output model
+
+Represent the extracted result as four top-level groups: `name`, `contacts`, `main_address` and `second_address`. Internally retain raw OCR, normalized values, source token/bounding-box references, confidence, correction provenance and ambiguity for each applicable field. Allow contact entries to carry a role of `sender`, `recipient` or `unknown`. The first implementation may focus on one primary recipient while keeping the data model capable of representing optional sender details and multiple contacts.
+
+Never discard the original OCR or silently turn an uncertain name/role association into a confirmed value.
