@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity;
 public final class AlamatScanResultActivity extends AppCompatActivity {
   public static final String EXTRA_RAW_OCR = "alamat.raw_ocr";
   public static final String EXTRA_NORMALIZED = "alamat.normalized";
+  public static final String EXTRA_REVIEW_NOTE = "alamat.review_note";
   private EditText normalized;
 
   @Override protected void onCreate(@Nullable Bundle state) {
@@ -64,6 +65,15 @@ public final class AlamatScanResultActivity extends AppCompatActivity {
     normalized.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
     normalized.setHint("Name\nContact\nMain address\nSecond address");
     content.addView(normalized, matchWrap());
+
+    String reviewNote = getIntent().getStringExtra(EXTRA_REVIEW_NOTE);
+    if (reviewNote != null && !reviewNote.isEmpty()) {
+      TextView reviewStatus = new TextView(this);
+      reviewStatus.setText(reviewNote);
+      reviewStatus.setTextSize(12);
+      reviewStatus.setPadding(0, dp(6), 0, dp(6));
+      content.addView(reviewStatus, matchWrap());
+    }
 
     Button copyAll = new Button(this);
     copyAll.setText("Copy normalized output");
