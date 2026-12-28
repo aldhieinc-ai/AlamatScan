@@ -306,7 +306,6 @@ public final class AlamatScanProcessor {
 
     AddressMatch match(String text) {
       AddressMatch best = new AddressMatch();
-      String haystack = normalize(text);
       String sql = "SELECT p.name, r.name, d.name " +
           "FROM districts d JOIN regencies r ON r.id=d.regency_id " +
           "JOIN provinces p ON p.id=r.province_id";
