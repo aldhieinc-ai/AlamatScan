@@ -105,10 +105,10 @@ public final class AlamatScanProcessor {
       if (!name.isEmpty() && line.equalsIgnoreCase(name)) continue;
       Matcher roleMatcher = ROLE.matcher(line);
       if (roleMatcher.find()) line = roleMatcher.group(2).trim();
+      line = removeRegionComponents(line, province, regency, district);
       if (line.isEmpty()) continue;
       // Keep all remaining address details; do not discard a line merely because it is uncertain.
-      if (looksLikeAdministrativeOnly(line, province, regency, district)) continue;
-      if (!line.equalsIgnoreCase(name) && !line.isEmpty()) secondary.add(line);
+      if (!line.equalsIgnoreCase(name)) secondary.add(line);
     }
     if (!village.isEmpty() && !containsIgnoreCase(String.join(" ", secondary), village)) {
       // Village is not invented: it is added only when the database match is supported by OCR.
@@ -125,10 +125,11 @@ public final class AlamatScanProcessor {
       Matcher m = PHONE.matcher(lines[i]);
       while (m.find()) {
         String raw = m.group().trim();
-        String digits = raw.replaceAll("[^0-9]", "")
+        String digits = raw.replaceAll("[\\\\s()./-]", "")
             .replace('O','0').replace('o','0').replace('I','1').replace('l','1')
             .replace('|','1').replace('g','9').replace('q','9').replace('S','5')
-            .replace('s','5').replace('B','8').replace('Z','2');
+            .replace('s','5').replace('B','8').replace('Z','2')
+            .replaceAll("[^0-9]", "");
         String normalized = normalizeIndonesianPhone(digits);
         if (!normalized.isEmpty()) return new PhoneMatch(i, raw, normalized);
       }
@@ -162,10 +163,15 @@ public final class AlamatScanProcessor {
     return m.find() ? m.group() : "";
   }
 
-  private static boolean looksLikeAdministrativeOnly(String line, String p, String r, String d) {
-    String n = normalize(line);
-    return (!p.isEmpty() && n.equals(normalize(p))) || (!r.isEmpty() && n.equals(normalize(r)))
-        || (!d.isEmpty() && n.equals(normalize(d)));
+  private static String removeRegionComponents(String line, String province, String regency, String district) {
+    String result = line;
+    for (String region : new String[] {province, regency, district}) {
+      if (region == null || region.isEmpty()) continue;
+      result = result.replaceAll("(?i)(?<![\\\\p{L}\\\\p{N}])" + Pattern.quote(region)
+          + "(?![\\\\p{L}\\\\p{N}])", " ");
+    }
+    result = result.replaceAll("(?i)\\\\b(?:kabupaten|kab\\\\.|kota|provinsi|prov\\\\.)\\\\b", " ");
+    return result.replaceAll("[\\\\s,/:;|\\\\-]+", " ").trim();
   }
 
   private static boolean containsIgnoreCase(String text, String part) {
@@ -216,22 +222,19 @@ public final class AlamatScanProcessor {
     AddressMatch match(String text) {
       AddressMatch best = new AddressMatch();
       String haystack = normalize(text);
-      String sql = "SELECT p.name, r.name, d.name, v.name, v.postal_code " +
+      String sql = "SELECT p.name, r.name, d.name " +
           "FROM districts d JOIN regencies r ON r.id=d.regency_id " +
-          "JOIN provinces p ON p.id=r.province_id " +
-          "LEFT JOIN villages v ON v.district_id=d.id";
+          "JOIN provinces p ON p.id=r.province_id";
       try (Cursor c = db.rawQuery(sql, null)) {
         int bestScore = 0;
         while (c.moveToNext()) {
-          String p=c.getString(0), r=c.getString(1), d=c.getString(2), v=c.getString(3);
+          String p=c.getString(0), r=c.getString(1), d=c.getString(2);
           int score=0;
           if (!normalize(d).isEmpty() && haystack.contains(normalize(d))) score += 6;
           if (!normalize(r).isEmpty() && haystack.contains(normalize(r))) score += 3;
           if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
-          if (v != null && !normalize(v).isEmpty() && haystack.contains(normalize(v))) score += 2;
           if (score > bestScore) {
             bestScore=score; best.province=p; best.regency=r; best.district=d;
-            best.village=v == null ? "" : v; best.postalCode=c.isNull(4) ? "" : c.getString(4);
           }
         }
       }
