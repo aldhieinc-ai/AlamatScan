@@ -192,11 +192,28 @@ public final class AlamatScanProcessor {
     return m.find() ? m.group() : "";
   }
 
-  /** Exact compact matching first, then a bounded edit-distance check for OCR errors. */
-  private static boolean regionMatches(String text, String region, String compactText) {
+  /** Matches a canonical region name across harmless whitespace and punctuation variants. */
+  private static boolean exactRegionMatches(String text, String region) {
     String target = normalize(region);
     if (target.isEmpty()) return false;
-    if (compactText.contains(target)) return true;
+    String[] sourceTokens = text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+    int targetWords = region.trim().split("\\s+").length;
+    for (int start = 0; start < sourceTokens.length; start++) {
+      for (int count = Math.max(1, targetWords - 1); count <= targetWords + 1; count++) {
+        if (start + count > sourceTokens.length) continue;
+        StringBuilder candidate = new StringBuilder();
+        for (int j = start; j < start + count; j++) candidate.append(normalize(sourceTokens[j]));
+        if (candidate.toString().equals(target)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Exact compact matching first, then a bounded edit-distance check for OCR errors. */
+  private static boolean regionMatches(String text, String region) {
+    if (exactRegionMatches(text, region)) return true;
+    String target = normalize(region);
+    if (target.isEmpty()) return false;
     String[] sourceTokens = text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
     int targetWords = region.trim().split("\\s+").length;
     int maxDistance = target.length() >= 9 ? 2 : 1;
@@ -299,9 +316,9 @@ public final class AlamatScanProcessor {
         while (c.moveToNext()) {
           String p=c.getString(0), r=c.getString(1), d=c.getString(2);
           int score=0;
-          if (regionMatches(text, d, haystack)) score += 6;
-          if (!normalize(r).isEmpty() && haystack.contains(normalize(r))) score += 3;
-          if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
+          if (regionMatches(text, d)) score += 6;
+          if (exactRegionMatches(text, r)) score += 3;
+          if (exactRegionMatches(text, p)) score += 2;
           if (score > bestScore) {
             bestScore=score; best.province=p; best.regency=r; best.district=d;
             ambiguousDistrict = false;
