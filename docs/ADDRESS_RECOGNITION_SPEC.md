@@ -394,3 +394,112 @@ The result screen presents the original OCR and the normalized result together:
 4. Do not add separate copy buttons for the four normalized fields.
 5. Editing the normalized output must never modify the raw OCR text.
 6. Review warnings, such as an unidentified Kecamatan or disagreement between a place-name match and postal-code evidence, are displayed separately and are not inserted into copied address text.
+
+## Candidate-based administrative resolution and conflict handling
+
+Administrative resolution must be candidate-based. A region name is not a globally unique identity, and the resolver must never collapse same-named records from different parts of Indonesia into one entity.
+
+### Typed administrative identities
+
+Treat each database row as a distinct entity identified by its database ID and type. Preserve the database parent relationships:
+
+`Province → Regency/City → Kecamatan → Village`
+
+Every candidate must retain at least:
+- database ID and region type (`province`, `regency/city`, `kecamatan` or `village`);
+- canonical database name;
+- parent ID and the complete parent hierarchy;
+- the OCR source text and token/line/bounding-box reference that produced it;
+- matching method (exact, spacing-normalized, OCR-confusion alternative, fuzzy, postal-code-derived, or explicit administrative label);
+- match score/confidence and the evidence contributing to it.
+
+Never merge two candidates merely because their names are identical. A Village candidate must never be treated as a Kecamatan candidate, even when their names are identical. Match each name against the correct region type and validate its parent-child relationships.
+
+### Evidence priority: Kecamatan name before postal code
+
+The explicit Kecamatan name is the primary evidence for identifying Kecamatan. Postal code is supporting evidence and must have lower decision weight than a credible explicit Kecamatan-name match.
+
+Apply this precedence:
+1. A credible explicit Kecamatan-name match, especially one supported by the stated Kabupaten/Kota and Provinsi hierarchy, is the leading evidence.
+2. Explicit Kabupaten/Kota and Provinsi names constrain and validate the Kecamatan candidate through parent IDs.
+3. Kelurahan/Desa names provide additional hierarchical evidence and can help distinguish otherwise similar candidates.
+4. Postal-code lookup supplies supporting candidates and can increase confidence when it agrees with the name-based hierarchy.
+5. OCR confidence, token position, labels and fuzzy-match quality help assess the reliability of each extracted name.
+
+A postal-code match must not automatically override, replace or silently correct an explicitly stated Kecamatan. If a credible Kecamatan name and its parent hierarchy agree but the postal code points to a different Kecamatan, retain the name-based candidate as the leading candidate and return `POSTAL_CONFLICT`. Preserve the original postal code and all postal-derived candidates for review. Do not silently rewrite either value.
+
+If the Kecamatan name is absent or too uncertain to match, postal-code evidence may propose one or more possible Kecamatan candidates, but the result must be marked as postal-derived and uncertain; it must not be presented as an explicitly recognized Kecamatan.
+
+### Candidate generation and hierarchy narrowing
+
+- Generate all plausible typed candidates for recognized administrative names, including same-named Kecamatan records in different Kabupaten/Kota or Provinsi.
+- Match exact normalized names before generating OCR-confusion and fuzzy alternatives.
+- Keep fuzzy alternatives bounded and record the transformations and similarity evidence. A fuzzy match alone must not establish a definitive result when multiple candidates remain plausible.
+- Use explicitly recognized parent names to narrow candidates by database parent IDs, not by string similarity alone.
+- A village name can support a Kecamatan only when the village row's actual parent Kecamatan supports that relationship.
+- If a name appears as both a Kecamatan and a Village in different places, retain the typed alternatives. Use labels, hierarchy, nearby text and layout to determine which type is supported; never promote a village-name match into a Kecamatan match.
+- Do not use a postal code to disambiguate between same-named Kecamatan if the postal code itself maps to multiple possible locations or conflicts with stronger explicit name/hierarchy evidence.
+- Postal-code lookup must return every matching village and its parent Kecamatan, Kabupaten/Kota and Provinsi. Never stop at the first row or assume a postal code is unique.
+- Keep all plausible candidates and their evidence until the complete address has been evaluated. Do not discard alternatives prematurely because one candidate has a slightly higher numeric score.
+
+### Conflict and ambiguity handling
+
+The resolver must explicitly represent at least these states:
+- `RESOLVED`: one candidate is sufficiently supported and no material conflict remains.
+- `AMBIGUOUS_NAME`: a name matches multiple plausible entities and available hierarchy/context does not distinguish them.
+- `POSTAL_CONFLICT`: explicit name/hierarchy evidence and postal-code-derived evidence disagree.
+- `MULTIPLE_KECAMATAN`: one address block contains two or more plausible Kecamatan names and they cannot be safely explained as separate address blocks or a type distinction.
+- `INSUFFICIENT_CONTEXT`: the available text does not support a reliable administrative identity.
+- `INVALID_HIERARCHY`: matched entities do not form a valid parent-child chain in the database.
+
+A numeric score may rank candidates, but must not erase a conflict or turn unresolved evidence into a definitive answer. Do not mark a candidate `RESOLVED` merely because it has the highest score if another plausible candidate or material evidence conflict remains.
+
+#### Two Kecamatan names in one OCR result
+
+First determine whether the names belong to separate contact/address blocks, such as clearly labelled `PENGIRIM` and `PENERIMA` blocks. Use OCR layout, spatial grouping, labels and contact-block association. Resolve each address block independently; do not combine sender and recipient administrative evidence.
+
+If both Kecamatan names occur within the same address block:
+- check whether one occurrence is actually a Village, street/locality name or another kind of place rather than a Kecamatan;
+- check whether one is part of a separate sender/recipient block using explicit labels and layout;
+- validate each candidate's Kabupaten/Kota and Provinsi parent chain;
+- retain both candidates if both remain plausible and return `MULTIPLE_KECAMATAN`.
+
+Do not select the first or last occurrence, and do not assume that one is a correction of the other.
+
+#### Postal-code disagreement
+
+When postal-code candidates disagree with the leading Kecamatan-name candidate:
+- keep the original OCR Kecamatan text and postal code unchanged;
+- retain the explicit name-based candidate and all postal-derived village/Kecamatan candidates;
+- return `POSTAL_CONFLICT` and explain which evidence disagrees;
+- do not replace the named Kecamatan with the postal-derived Kecamatan;
+- request user review.
+
+Possible causes include an OCR error, a misprinted address, a postal-code database limitation, an address spanning locality conventions, or unrelated text being grouped into one address. The database is an offline reference source, not unquestionable proof that the printed address is correct.
+
+### Resolution result contract
+
+The administrative resolver must return a structured result rather than only one best-match string. It must include:
+- resolution state;
+- selected candidate only when resolution is genuinely unambiguous;
+- all plausible typed candidates and their parent hierarchy;
+- all name-based and postal-code-derived evidence;
+- evidence priority/relative contribution, with Kecamatan-name evidence weighted above postal-code evidence;
+- conflicts and ambiguity reasons;
+- whether manual confirmation is required;
+- a concise review explanation suitable for the result screen.
+
+Keep candidate generation, evidence collection, candidate ranking and final resolution as distinct stages. The ranking stage may order alternatives, but only the resolution stage may decide whether a result is safe to present as confirmed.
+
+### Output behavior for unresolved results
+
+When a Kecamatan is resolved, the first normalized address line uses the canonical `Province/City-or-Regency/Kecamatan` hierarchy, following the existing two-line output rules.
+
+When Kecamatan is unresolved or conflicting:
+- do not put a guessed or postal-code-overridden Kecamatan in the first line;
+- include only Province and Kabupaten/Kota components that are independently supported and hierarchically consistent;
+- preserve the original uncertain place-name text and postal code in the second address line;
+- show the resolution state and review explanation separately from the copyable normalized address;
+- never insert warning text into the copied address.
+
+Raw OCR must remain unchanged in every state. All candidate generation, hierarchy checks, postal-code lookups and conflict handling must operate fully offline using the bundled SQLite database.
