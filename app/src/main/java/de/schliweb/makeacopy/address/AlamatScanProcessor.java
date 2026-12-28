@@ -105,7 +105,18 @@ public final class AlamatScanProcessor {
       if (!name.isEmpty() && line.equalsIgnoreCase(name)) continue;
       Matcher roleMatcher = ROLE.matcher(line);
       if (roleMatcher.find()) line = roleMatcher.group(2).trim();
-      line = removeRegionComponents(line, province, regency, district);
+      String normalizedLine = normalize(line);
+      boolean administrativeOnly =
+          (!province.isEmpty() && normalizedLine.equals(normalize(province)))
+              || (!regency.isEmpty() && normalizedLine.equals(normalize(regency)))
+              || (!district.isEmpty() && normalizedLine.equals(normalize(district)));
+      if (administrativeOnly) continue;
+      // Strip the administrative hierarchy only from a slash-delimited hierarchy line.
+      // Do not remove a district-name substring from a village such as "Balapulang Wetan".
+      if (line.contains("/") && ((!province.isEmpty() && containsIgnoreCase(line, province))
+          || (!regency.isEmpty() && containsIgnoreCase(line, regency)))) {
+        line = removeRegionComponents(line, province, regency, district);
+      }
       if (line.isEmpty()) continue;
       // Keep all remaining address details; do not discard a line merely because it is uncertain.
       if (!line.equalsIgnoreCase(name)) secondary.add(line);
@@ -227,6 +238,7 @@ public final class AlamatScanProcessor {
           "JOIN provinces p ON p.id=r.province_id";
       try (Cursor c = db.rawQuery(sql, null)) {
         int bestScore = 0;
+        boolean ambiguousDistrict = false;
         while (c.moveToNext()) {
           String p=c.getString(0), r=c.getString(1), d=c.getString(2);
           int score=0;
@@ -235,8 +247,12 @@ public final class AlamatScanProcessor {
           if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
           if (score > bestScore) {
             bestScore=score; best.province=p; best.regency=r; best.district=d;
+            ambiguousDistrict = false;
+          } else if (score > 0 && score == bestScore && !d.equals(best.district)) {
+            ambiguousDistrict = true;
           }
         }
+        if (ambiguousDistrict) best.district = "";
       }
       return best;
     }
