@@ -61,7 +61,8 @@ public final class AlamatScanProcessor {
             role = roleLine.group(1).toUpperCase(Locale.ROOT);
             value = roleLine.group(2).trim();
           }
-          if (!value.isEmpty() && !containsPhoneLikeSequence(value) && value.split("\\s+").length <= 6) {
+          if (!value.isEmpty() && !containsPhoneLikeSequence(value) && !looksLikeAddressLine(value)
+              && value.split("\\s+").length <= 6) {
             name = value;
             break;
           }
@@ -169,6 +170,11 @@ public final class AlamatScanProcessor {
     return value.replaceAll("(?i)\\b(?:no\\.?\\s*hp|hp|handphone|wa|whatsapp|telp|telepon|contact)\\b", " ")
         .replaceAll("^[\\s:;,.-]+|[\\s:;,.-]+$", "")
         .replaceAll("\\s+", " ").trim();
+  }
+
+  private static boolean looksLikeAddressLine(String value) {
+    return value.matches("(?is).*\\b(?:jl\\.?|jalan|gg\\.?|gang|rt|rw|lk|dusun|desa|kel\\.?|kelurahan|kec\\.?|kecamatan|kab\\.?|kabupaten|prov\\.?|provinsi|no\\.?)\\b.*")
+        || POSTAL.matcher(value).find();
   }
 
   private static boolean containsPhoneLikeSequence(String s) {
