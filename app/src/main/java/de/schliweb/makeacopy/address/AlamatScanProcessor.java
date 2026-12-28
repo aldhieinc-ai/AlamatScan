@@ -74,32 +74,35 @@ public final class AlamatScanProcessor {
     String province = "";
     String regency = "";
     String district = "";
-    String village = "";
-    String postal = "";
     List<String> secondary = new ArrayList<>();
+    String reviewNote = "";
     try (WilayahDatabase db = new WilayahDatabase(context)) {
       AddressMatch match = db.match(raw);
       province = match.province;
       regency = match.regency;
       district = match.district;
-      village = match.village;
-      postal = match.postalCode;
-      // A postal-code-only candidate is accepted only when all rows point to one Kecamatan.
-      if (district.isEmpty()) {
-        String code = findPostalCode(raw);
-        if (!code.isEmpty()) {
-          AddressMatch byPostal = db.matchPostalCode(code);
-          if (byPostal != null && !byPostal.district.isEmpty()) {
-            province = firstNonEmpty(province, byPostal.province);
-            regency = firstNonEmpty(regency, byPostal.regency);
-            district = byPostal.district;
-            village = firstNonEmpty(village, byPostal.village);
-            postal = code;
-          }
+
+      String postalCode = findPostalCode(raw);
+      if (!postalCode.isEmpty()) {
+        AddressMatch byPostal = db.matchPostalCode(postalCode);
+        if (byPostal == null) {
+          reviewNote = "Postal code has multiple Kecamatan candidates; please review.";
+        } else if (district.isEmpty()) {
+          province = firstNonEmpty(province, byPostal.province);
+          regency = firstNonEmpty(regency, byPostal.regency);
+          district = byPostal.district;
+        } else if (!district.equals(byPostal.district)) {
+          reviewNote = "Kecamatan name and postal code disagree; please review.";
         }
       }
     } catch (Exception e) {
-      Log.w(TAG, "Offline wilayah database unavailable; keeping address unnormalized", e);
+      reviewNote = "Offline wilayah database unavailable; administrative matching needs review.";
+      Log.w(TAG, reviewNote, e);
+    }
+    if (reviewNote.isEmpty()) {
+      reviewNote = district.isEmpty()
+          ? "Kecamatan not identified; please review the address."
+          : "Kecamatan candidate identified; verify before copying.";
     }
 
     for (int i = 0; i < lines.length; i++) {
@@ -128,8 +131,7 @@ public final class AlamatScanProcessor {
     String secondAddress = String.join(" ", secondary).replaceAll("\\s+", " ").trim();
     String mainAddress = joinNonEmpty(province, regency, district);
     String normalized = String.join("\n", name, contact, mainAddress, secondAddress);
-    return new Result(raw, name, contact, mainAddress, secondAddress, role, normalized,
-        district.isEmpty() ? "Needs review: Kecamatan not identified" : "Kecamatan candidate found");
+    return new Result(raw, name, contact, mainAddress, secondAddress, role, normalized, reviewNote);
   }
 
   private static PhoneMatch findPhone(String[] lines) {
