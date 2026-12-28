@@ -515,6 +515,8 @@ public class OCRFragment extends Fragment {
     intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_RAW_OCR, raw);
     intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_NORMALIZED,
         result.normalizedOutput);
+    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_REVIEW_NOTE,
+        result.reviewNote);
     startActivity(intent);
   }
 
