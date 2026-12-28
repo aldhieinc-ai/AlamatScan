@@ -497,7 +497,7 @@ public class OCRFragment extends Fragment {
     }
   }
 
-  /** Opens AlamatScan's structured result while preserving the original OCR text. */
+  /** Processes address fields off the UI thread, then opens the structured result screen. */
   private void navigateToExport() {
     OCRViewModel.OcrUiState state = ocrViewModel.getState().getValue();
     String raw = state == null ? "" : state.ocrText();
@@ -506,18 +506,48 @@ public class OCRFragment extends Fragment {
       UIUtils.showToast(requireContext(), "No OCR text to process", Toast.LENGTH_SHORT);
       return;
     }
-    // Use reviewed OCR text for extraction, but always display the untouched original OCR above.
-    de.schliweb.makeacopy.address.AlamatScanProcessor.Result result =
-        de.schliweb.makeacopy.address.AlamatScanProcessor.process(requireContext(),
-            source == null ? raw : source);
-    Intent intent = new Intent(requireContext(),
-        de.schliweb.makeacopy.address.AlamatScanResultActivity.class);
-    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_RAW_OCR, raw);
-    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_NORMALIZED,
-        result.normalizedOutput);
-    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_REVIEW_NOTE,
-        result.reviewNote);
-    startActivity(intent);
+    if (ocrExecutor.isShutdown()) {
+      UIUtils.showToast(requireContext(), "Address processor is unavailable", Toast.LENGTH_SHORT);
+      return;
+    }
+
+    final String originalOcr = raw;
+    final String extractionText = source == null ? raw : source;
+    final android.content.Context appContext = requireContext().getApplicationContext();
+    binding.buttonProcess.setEnabled(false);
+    ocrExecutor.execute(
+        () -> {
+          try {
+            de.schliweb.makeacopy.address.AlamatScanProcessor.Result result =
+                de.schliweb.makeacopy.address.AlamatScanProcessor.process(appContext, extractionText);
+            runOnUiThreadSafe(
+                () -> {
+                  Intent intent =
+                      new Intent(requireContext(),
+                          de.schliweb.makeacopy.address.AlamatScanResultActivity.class);
+                  intent.putExtra(
+                      de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_RAW_OCR,
+                      originalOcr);
+                  intent.putExtra(
+                      de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_NORMALIZED,
+                      result.normalizedOutput);
+                  intent.putExtra(
+                      de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_REVIEW_NOTE,
+                      result.reviewNote);
+                  binding.buttonProcess.setEnabled(true);
+                  startActivity(intent);
+                });
+          } catch (Throwable error) {
+            Log.e(TAG, "Address extraction failed", error);
+            runOnUiThreadSafe(
+                () -> {
+                  binding.buttonProcess.setEnabled(true);
+                  UIUtils.showToast(
+                      requireContext(), "Address extraction failed. Raw OCR is preserved.",
+                      Toast.LENGTH_LONG);
+                });
+          }
+        });
   }
 
   /** Builds the language specification string from selected languages (e.g., "deu+eng"). */
