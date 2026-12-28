@@ -173,6 +173,45 @@ public final class AlamatScanProcessor {
     return m.find() ? m.group() : "";
   }
 
+  /** Exact compact matching first, then a bounded edit-distance check for OCR errors. */
+  private static boolean regionMatches(String text, String region, String compactText) {
+    String target = normalize(region);
+    if (target.isEmpty()) return false;
+    if (compactText.contains(target)) return true;
+    String[] sourceTokens = text.toLowerCase(Locale.ROOT).split("[^\\\\p{L}\\\\p{N}]+");
+    int targetWords = region.trim().split("\\s+").length;
+    int maxDistance = target.length() >= 9 ? 2 : 1;
+    for (int start = 0; start < sourceTokens.length; start++) {
+      for (int count = Math.max(1, targetWords - 1); count <= targetWords + 1; count++) {
+        if (start + count > sourceTokens.length) continue;
+        StringBuilder candidate = new StringBuilder();
+        for (int j = start; j < start + count; j++) candidate.append(normalize(sourceTokens[j]));
+        if (candidate.length() == 0 || Math.abs(candidate.length() - target.length()) > maxDistance) continue;
+        if (editDistanceAtMost(candidate.toString(), target, maxDistance)) return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean editDistanceAtMost(String a, String b, int limit) {
+    if (Math.abs(a.length() - b.length()) > limit) return false;
+    int[] previous = new int[b.length() + 1];
+    int[] current = new int[b.length() + 1];
+    for (int j = 0; j <= b.length(); j++) previous[j] = j;
+    for (int i = 1; i <= a.length(); i++) {
+      current[0] = i;
+      int rowMin = current[0];
+      for (int j = 1; j <= b.length(); j++) {
+        int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+        current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+        rowMin = Math.min(rowMin, current[j]);
+      }
+      if (rowMin > limit) return false;
+      int[] swap = previous; previous = current; current = swap;
+    }
+    return previous[b.length()] <= limit;
+  }
+
   private static String removeRegionComponents(String line, String province, String regency, String district) {
     String result = line;
     for (String region : new String[] {province, regency, district}) {
@@ -241,9 +280,9 @@ public final class AlamatScanProcessor {
         while (c.moveToNext()) {
           String p=c.getString(0), r=c.getString(1), d=c.getString(2);
           int score=0;
-          if (!normalize(d).isEmpty() && haystack.contains(normalize(d))) score += 6;
-          if (!normalize(r).isEmpty() && haystack.contains(normalize(r))) score += 3;
-          if (!normalize(p).isEmpty() && haystack.contains(normalize(p))) score += 2;
+          if (regionMatches(text, d, haystack)) score += 6;
+          if (regionMatches(text, r, haystack)) score += 3;
+          if (regionMatches(text, p, haystack)) score += 2;
           if (score > bestScore) {
             bestScore=score; best.province=p; best.regency=r; best.district=d;
             ambiguousDistrict = false;
