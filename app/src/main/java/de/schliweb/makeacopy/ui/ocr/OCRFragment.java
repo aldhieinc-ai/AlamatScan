@@ -497,14 +497,22 @@ public class OCRFragment extends Fragment {
     }
   }
 
-  /** Navigates to Export without retaining intermediate scan workflow fragments. */
+  /** Opens AlamatScan's structured result while preserving the original OCR text. */
   private void navigateToExport() {
-    NavOptions navOptions =
-        new NavOptions.Builder()
-            .setLaunchSingleTop(true)
-            .setPopUpTo(R.id.navigation_camera, false)
-            .build();
-    Navigation.findNavController(requireView()).navigate(R.id.navigation_export, null, navOptions);
+    OCRViewModel.OcrUiState state = ocrViewModel.getState().getValue();
+    String raw = state == null ? "" : state.ocrText();
+    if (raw == null || raw.trim().isEmpty()) {
+      UIUtils.showToast(requireContext(), "No OCR text to process", Toast.LENGTH_SHORT);
+      return;
+    }
+    de.schliweb.makeacopy.address.AlamatScanProcessor.Result result =
+        de.schliweb.makeacopy.address.AlamatScanProcessor.process(requireContext(), raw);
+    Intent intent = new Intent(requireContext(),
+        de.schliweb.makeacopy.address.AlamatScanResultActivity.class);
+    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_RAW_OCR, raw);
+    intent.putExtra(de.schliweb.makeacopy.address.AlamatScanResultActivity.EXTRA_NORMALIZED,
+        result.normalizedOutput);
+    startActivity(intent);
   }
 
   /** Builds the language specification string from selected languages (e.g., "deu+eng"). */
