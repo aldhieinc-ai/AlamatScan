@@ -378,3 +378,19 @@ Keep `PhoneNumberDetector` and `PhoneNumberNormalizer` responsible for phone rec
 Represent the extracted result as four top-level groups: `name`, `contacts`, `main_address` and `second_address`. Internally retain raw OCR, normalized values, source token/bounding-box references, confidence, correction provenance and ambiguity for each applicable field. Allow contact entries to carry a role of `sender`, `recipient` or `unknown`. The first implementation may focus on one primary recipient while keeping the data model capable of representing optional sender details and multiple contacts.
 
 Never discard the original OCR or silently turn an uncertain name/role association into a confirmed value.
+
+
+## V1 result-screen behavior
+
+The result screen presents the original OCR and the normalized result together:
+
+1. **Raw OCR output** appears first in a read-only text field. It preserves the original OCR text exactly and has one dedicated Copy button.
+2. **Normalized output** appears below in one editable text field. It contains the four fields in this exact order, each on its own line:
+   - Name
+   - Contact
+   - Main address
+   - Second address
+3. One Copy button copies the entire current normalized text field, including any manual edits.
+4. Do not add separate copy buttons for the four normalized fields.
+5. Editing the normalized output must never modify the raw OCR text.
+6. Review warnings, such as an unidentified Kecamatan or disagreement between a place-name match and postal-code evidence, are displayed separately and are not inserted into copied address text.
