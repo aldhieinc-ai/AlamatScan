@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 public final class AlamatScanProcessor {
   private static final String TAG = "AlamatScan";
   private static final Pattern PHONE =
-      Pattern.compile("(?<![A-Za-z0-9])(?:\\+?62|0)?[\\s(.-]*[0-9OIl|gqSBZs]{7,}(?:[\\s)./-]*[0-9OIl|gqSBZs]{2,}(?![A-Za-z0-9])");
+      Pattern.compile("(?<![A-Za-z0-9])(?:\\+?62|0)?[\\s(.-]*[0-9OIl|gqSBZs]{3,}(?:[\\s)./-]*[0-9OIl|gqSBZs]{2,})*(?![A-Za-z0-9])");
   private static final Pattern POSTAL = Pattern.compile("(?<!\\d)\\d{5}(?!\\d)");
   private static final Pattern ROLE = Pattern.compile("(?i)^\\s*(PENERIMA|PENGIRIM)\\s*[:\\-]?\\s*(.*)$");
 
